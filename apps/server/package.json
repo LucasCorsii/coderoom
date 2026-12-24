@@ -4,6 +4,9 @@
   "private": true,
   "description": "Servidor WebSocket do CodeRoom: sync Yjs + relay de chat, salas efêmeras em memória.",
   "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "prebuild": "npm run build --prefix ../../packages/shared",
     "build": "tsc -p tsconfig.build.json",
