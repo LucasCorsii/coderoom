@@ -10,6 +10,7 @@
   "scripts": {
     "prebuild": "npm run build --prefix ../../packages/shared",
     "build": "tsc -p tsconfig.build.json",
+    "pretypecheck": "npm run build --prefix ../../packages/shared",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "pretest": "npm run build --prefix ../../packages/shared",
     "test": "vitest run",

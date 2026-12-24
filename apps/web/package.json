@@ -7,6 +7,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "pretypecheck": "npm run build --prefix ../../packages/shared",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
