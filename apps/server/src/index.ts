@@ -1,15 +1,38 @@
-import { createServer } from "node:http";
+import { createCodeRoomServer } from "./app.js";
+import { loadConfig } from "./config.js";
 
-const port = Number(process.env.PORT ?? 4000);
-
-createServer((req, res) => {
-  if (req.url === "/health") {
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ ok: true }));
-    return;
+function main(): void {
+  const { config, warnings } = loadConfig();
+  for (const warning of warnings) {
+    console.warn(`[coderoom] ${warning}`);
   }
-  res.writeHead(404);
-  res.end();
-}).listen(port, () => {
-  console.log(`CodeRoom servidor ouvindo na porta ${port}`);
-});
+
+  const server = createCodeRoomServer(config);
+
+  server.http.on("error", (error) => {
+    console.error("[coderoom] erro no servidor HTTP:", error);
+    process.exit(1);
+  });
+
+  server.http.listen(config.port, () => {
+    console.log(
+      `[coderoom] servidor ouvindo na porta ${config.port} ` +
+        `(sala vazia expira em ${config.roomTtlMinutes} min)`,
+    );
+  });
+
+  const shutdown = (signal: string) => {
+    console.log(`[coderoom] ${signal} recebido; encerrando.`);
+    server.close().then(
+      () => process.exit(0),
+      (error: unknown) => {
+        console.error("[coderoom] erro ao encerrar:", error);
+        process.exit(1);
+      },
+    );
+  };
+  process.once("SIGINT", () => shutdown("SIGINT"));
+  process.once("SIGTERM", () => shutdown("SIGTERM"));
+}
+
+main();
