@@ -1,0 +1,31 @@
+{
+  "name": "@coderoom/server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Servidor WebSocket do CodeRoom: sync Yjs + relay de chat, salas efêmeras em memória.",
+  "type": "module",
+  "scripts": {
+    "prebuild": "npm run build --prefix ../../packages/shared",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "pretest": "npm run build --prefix ../../packages/shared",
+    "test": "vitest run",
+    "predev": "npm run build",
+    "dev": "node --env-file-if-exists=.env --watch dist/index.js",
+    "watch": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "start": "node --env-file-if-exists=.env dist/index.js"
+  },
+  "dependencies": {
+    "@coderoom/shared": "*",
+    "nanoid": "^6.0.2",
+    "ws": "^8.23.4",
+    "y-protocols": "^1.0.7",
+    "y-websocket": "^2.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "@types/ws": "^8.18.2",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
