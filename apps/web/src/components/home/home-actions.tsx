@@ -53,11 +53,11 @@ export function HomeActions() {
 
       <div className="flex items-center gap-3 text-xs text-muted-foreground">
         <span className="h-px flex-1 bg-border" />
-        ou entre com um código
+        ou entre com o código da sala
         <span className="h-px flex-1 bg-border" />
       </div>
 
-      <form onSubmit={joinRoom} className="flex gap-2" noValidate>
+      <form onSubmit={joinRoom} className="flex gap-2" noValidate aria-label="Entrar com código da sala">
         <Input
           id="room-code"
           aria-label="Código da sala"

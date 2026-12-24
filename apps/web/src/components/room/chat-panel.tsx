@@ -50,13 +50,14 @@ export function ChatPanel({ chat, peerId, participantCount, open, onClose }: Cha
     }
   }, [chat.error, draft]);
 
-  // O campo cresce com o texto, até um limite.
+  // O campo cresce com o texto, até um limite. Recalcula ao abrir o painel:
+  // escondido (`display: none`) o `scrollHeight` é 0.
   useEffect(() => {
     const textarea = textareaRef.current;
     if (textarea === null) return;
     textarea.style.height = "auto";
     textarea.style.height = `${Math.min(textarea.scrollHeight, TEXTAREA_MAX_HEIGHT_PX)}px`;
-  }, [draft]);
+  }, [draft, open]);
 
   // Autoscroll: só desce se a pessoa já estava no fim da conversa.
   useEffect(() => {

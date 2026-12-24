@@ -44,15 +44,18 @@ export function RoomPage({ roomId }: { roomId: string }) {
       {profile !== null && (
         <RoomView roomId={roomId} profile={profile} isHost={hostToken !== null} hostToken={hostToken} />
       )}
-      <EntryDialog
-        open={ready && profile === null}
-        roomId={roomId}
-        initialProfile={storedProfile}
-        onEnter={(next) => {
-          saveProfile(next);
-          setProfile(next);
-        }}
-      />
+      {/* Só monta o modal depois de ler o storage, para ele já nascer pré-preenchido. */}
+      {ready && (
+        <EntryDialog
+          open={profile === null}
+          roomId={roomId}
+          initialProfile={storedProfile}
+          onEnter={(next) => {
+            saveProfile(next);
+            setProfile(next);
+          }}
+        />
+      )}
     </>
   );
 }

@@ -96,7 +96,7 @@ export function RoomTopBar({
         />
       </div>
 
-      <div className="ml-auto flex min-w-0 items-center gap-3">
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
         <PresenceBar participants={participants} localClientId={localClientId} />
         <LanguageSelect value={language} onChange={onLanguageChange} disabled={syncStatus !== "online"} />
         <ConnectionStatus status={syncStatus} synced={synced} />
