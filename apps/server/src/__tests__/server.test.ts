@@ -159,7 +159,7 @@ describe("relay de chat", () => {
     for (const received of await Promise.all([ana.nextJson(), bruno.nextJson()])) {
       expect(received).toMatchObject({
         type: "chat.message",
-        message: { roomId: "hhh2345678", author: AUTHOR, text: "olá" },
+        message: { roomId: "hhh2345678", peerId: "ana", author: AUTHOR, text: "olá" },
       });
       if (received.type === "chat.message") {
         expect(received.message.id).toHaveLength(21);

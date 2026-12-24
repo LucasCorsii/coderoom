@@ -27,10 +27,11 @@ import {
 const T0 = 1_000_000;
 const ROOM = "chat:abcdefghj2";
 const ROOM_ID = "abcdefghj2";
+const PEER = "par-ana";
 const ANA = { name: "Ana", color: "#f87171" };
 
 function mensagem(id: string, texto = `mensagem ${id}`): ChatMessage {
-  return { id, roomId: ROOM_ID, author: ANA, text: texto, sentAt: T0 };
+  return { id, roomId: ROOM_ID, peerId: PEER, author: ANA, text: texto, sentAt: T0 };
 }
 
 describe("validateAuthor", () => {
@@ -277,6 +278,7 @@ describe("applyInbound", () => {
         history,
         roomName: ROOM,
         roomId: ROOM_ID,
+        peerId: PEER,
         now: at,
         newId: () => `id-${++sequencia}`,
       });
@@ -326,10 +328,10 @@ describe("applyInbound", () => {
 
     expect(send("  olá  ", "ref-1", T0 + 250)).toEqual({
       type: "message",
-      message: { id: "id-1", roomId: ROOM_ID, author: ANA, text: "olá", sentAt: T0 + 250 },
+      message: { id: "id-1", roomId: ROOM_ID, peerId: PEER, author: ANA, text: "olá", sentAt: T0 + 250 },
     });
     expect(getHistory(history, ROOM)).toEqual([
-      { id: "id-1", roomId: ROOM_ID, author: ANA, text: "olá", sentAt: T0 + 250 },
+      { id: "id-1", roomId: ROOM_ID, peerId: PEER, author: ANA, text: "olá", sentAt: T0 + 250 },
     ]);
   });
 

@@ -194,10 +194,12 @@ export function applyInbound(input: {
   roomName: string;
   /** Código da sala, como vai na mensagem. */
   roomId: string;
+  /** Par que enviou a mensagem, como vai na mensagem. */
+  peerId: string;
   now: number;
   newId: () => string;
 }): ChatInbound {
-  const { raw, connection, history, roomName, roomId, now, newId } = input;
+  const { raw, connection, history, roomName, roomId, peerId, now, newId } = input;
 
   const parsed = parseInbound(raw);
   if (parsed === null) {
@@ -230,6 +232,7 @@ export function applyInbound(input: {
   const message: ChatMessage = {
     id: newId(),
     roomId,
+    peerId,
     author: connection.author,
     text: text.value,
     sentAt: now,

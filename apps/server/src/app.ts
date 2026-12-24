@@ -164,6 +164,7 @@ export function createCodeRoomServer(config: Config, options: CodeRoomServerOpti
         history,
         roomName,
         roomId,
+        peerId: admission.peerId,
         now: Date.now(),
         newId: createId,
       });

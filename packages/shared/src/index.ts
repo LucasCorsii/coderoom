@@ -83,6 +83,8 @@ export interface ChatAuthor {
 export interface ChatMessage {
   id: string;
   roomId: string;
+  /** Par (navegador) que enviou; o cliente usa para reconhecer as próprias mensagens. */
+  peerId: string;
   author: ChatAuthor;
   text: string;
   /** Epoch em milissegundos. */
