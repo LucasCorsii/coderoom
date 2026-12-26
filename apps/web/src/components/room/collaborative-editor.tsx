@@ -150,10 +150,12 @@ export function CollaborativeEditor({ doc, awareness }: CollaborativeEditorProps
     };
   }, [doc, awareness]);
 
+  // `absolute inset-0`: o editor ocupa toda a área flexível acima, sem depender
+  // de porcentagem de altura do pai.
   return (
     <div
       ref={containerRef}
-      className="h-full w-full overflow-hidden"
+      className="absolute inset-0 overflow-hidden"
       role="group"
       aria-label="Editor de código compartilhado"
     />

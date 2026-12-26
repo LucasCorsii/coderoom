@@ -1,4 +1,4 @@
-import { CodeXml, MessageSquare, Radio, Users } from "lucide-react";
+import { CodeXml, Download, MessageSquare, Radio, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { Logo } from "@/components/logo";
 import { HomeActions } from "@/components/home/home-actions";
@@ -36,6 +36,11 @@ const FEATURES: Array<{ icon: ReactNode; title: string; text: string }> = [
     text: "Histórico para quem chega depois, aviso de mensagens não lidas quando recolhido e limite de envio contra spam.",
   },
   {
+    icon: <Download className="size-5" />,
+    title: "Exportação local",
+    text: "A sala é efêmera, então o código sai por você: baixe num arquivo com a extensão da linguagem ou copie tudo. O servidor não guarda nada.",
+  },
+  {
     icon: <Radio className="size-5" />,
     title: "Cinco linguagens",
     text: "Realce de sintaxe para JavaScript, TypeScript, Python, Java e SQL — a escolha vale para toda a sala.",
@@ -43,7 +48,7 @@ const FEATURES: Array<{ icon: ReactNode; title: string; text: string }> = [
 ];
 
 const LIMITS: string[] = [
-  "Salas efêmeras: o conteúdo some cerca de 30 minutos depois que a última pessoa sai. Não há como recuperar.",
+  "Salas efêmeras: o conteúdo some cerca de 30 minutos depois que a última pessoa sai. Baixe ou copie o código antes de sair — não há como recuperar.",
   "Sem login e sem autenticação: qualquer pessoa com o link entra na sala. O papel de host é só visual nesta fase.",
   "Sem execução de código, sem gravação e sem histórico da sessão.",
   `Máximo de ${MAX_PARTICIPANTS_PER_ROOM} participantes por sala.`,

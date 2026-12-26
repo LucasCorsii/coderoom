@@ -1,36 +1,38 @@
 "use client";
 
 import { ArrowRight } from "lucide-react";
+import { type FormEvent, useState } from "react";
+import { MAX_AUTHOR_NAME_CHARS } from "@coderoom/shared";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { MAX_AUTHOR_NAME_CHARS } from "@coderoom/shared";
-import { useState, type FormEvent } from "react";
 import { colorForName, initials, nextColor, sanitizeName, type Profile } from "@/lib/presence";
+import type { StoredProfile } from "@/lib/profile-storage";
 
 interface EntryDialogProps {
   open: boolean;
   roomId: string;
-  /** Nome e cor usados da última vez, se houver. */
-  initialProfile: Profile | null;
-  onEnter: (profile: Profile) => void;
+  /** Nome e cor manual da última vez, se houver. */
+  initialProfile: StoredProfile | null;
+  onEnter: (profile: Profile, manualColor: string | null) => void;
 }
 
 /**
- * Modal de entrada: a pessoa escolhe o nome e recebe uma cor automática.
- * Não dá para fechar sem entrar — a sala só existe depois disso.
+ * Modal de entrada: a pessoa escolhe o nome e recebe uma cor automática
+ * (derivada do nome). Pode trocar a cor; a escolha manual é lembrada, a
+ * automática acompanha o nome. Não dá para fechar sem entrar.
  */
 export function EntryDialog({ open, roomId, initialProfile, onEnter }: EntryDialogProps) {
   const [name, setName] = useState(initialProfile?.name ?? "");
-  // Cor escolhida à mão vence a cor automática do nome.
-  const [manualColor, setManualColor] = useState<string | null>(initialProfile?.color ?? null);
+  // Null = cor automática. Só uma troca manual é guardada.
+  const [manualColor, setManualColor] = useState<string | null>(initialProfile?.manualColor ?? null);
   const color = manualColor ?? colorForName(name);
   const cleanName = sanitizeName(name);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (cleanName === "") return;
-    onEnter({ name: cleanName, color });
+    onEnter({ name: cleanName, color }, manualColor);
   }
 
   return (
@@ -72,7 +74,13 @@ export function EntryDialog({ open, roomId, initialProfile, onEnter }: EntryDial
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Button type="button" variant="ghost" size="sm" onClick={() => setManualColor(nextColor(color))}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setManualColor(nextColor(color))}
+              title={`Cor atual: ${color}`}
+            >
               Trocar cor
             </Button>
             <Button type="submit" disabled={cleanName === ""}>

@@ -1,19 +1,16 @@
 "use client";
 
-import { Hourglass, MessageSquare } from "lucide-react";
-import { DEFAULT_ROOM_TTL_MINUTES } from "@coderoom/shared";
+import { MessageSquare } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { ChatStatus } from "@/hooks/use-chat";
 import type { Participant } from "@/hooks/use-participants";
 import type { SyncStatus } from "@/hooks/use-sync";
-import type { Language } from "@/lib/languages";
 import { absoluteUrl, guestPath, hostPath } from "@/lib/rooms";
 import { cn } from "@/lib/utils";
 import { ConnectionStatus } from "./connection-status";
 import { CopyButton } from "./copy-button";
-import { LanguageSelect } from "./language-select";
 import { PresenceBar } from "./presence-bar";
 
 interface RoomTopBarProps {
@@ -23,30 +20,24 @@ interface RoomTopBarProps {
   hostToken: string | null;
   participants: Participant[];
   localClientId: number | null;
-  language: Language;
-  onLanguageChange: (next: Language) => void;
   syncStatus: SyncStatus;
   synced: boolean;
   chatStatus: ChatStatus;
-  /** TTL informado pelo servidor ao conectar no chat. */
-  ttlMinutes: number | null;
   chatOpen: boolean;
   unread: number;
   onToggleChat: () => void;
 }
 
+/** Identidade da sala, presença, estado da conexão e acesso ao chat. */
 export function RoomTopBar({
   roomId,
   isHost,
   hostToken,
   participants,
   localClientId,
-  language,
-  onLanguageChange,
   syncStatus,
   synced,
   chatStatus,
-  ttlMinutes,
   chatOpen,
   unread,
   onToggleChat,
@@ -78,7 +69,7 @@ export function RoomTopBar({
         </Badge>
       </div>
 
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <CopyButton
           label="Copiar link de convidado"
           getText={() => absoluteUrl(guestPath(roomId))}
@@ -98,21 +89,7 @@ export function RoomTopBar({
 
       <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
         <PresenceBar participants={participants} localClientId={localClientId} />
-        <LanguageSelect value={language} onChange={onLanguageChange} disabled={syncStatus !== "online"} />
         <ConnectionStatus status={syncStatus} synced={synced} />
-        <Badge
-          variant="outline"
-          aria-label={`Sala efêmera: o conteúdo some ${ttlMinutes ?? DEFAULT_ROOM_TTL_MINUTES} minutos depois que todos saírem`}
-          title="Sala efêmera: o servidor guarda a sala em memória e a apaga algum tempo depois que a última pessoa sai. Não dá para recuperar."
-        >
-          <Hourglass />
-          <span className="hidden md:inline">
-            Efêmera · some {ttlMinutes ?? DEFAULT_ROOM_TTL_MINUTES} min após todos saírem
-          </span>
-          <span className="md:hidden" aria-hidden="true">
-            Efêmera · {ttlMinutes ?? DEFAULT_ROOM_TTL_MINUTES} min
-          </span>
-        </Badge>
         <Button
           variant={chatOpen ? "secondary" : "ghost"}
           size="sm"

@@ -2,17 +2,19 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { ChatPanel } from "@/components/room/chat-panel";
+import { CollaborativeEditor } from "@/components/room/collaborative-editor";
+import { EditorToolbar } from "@/components/room/editor-toolbar";
 import { EntryDialog } from "@/components/room/entry-dialog";
 import { RoomFullNotice } from "@/components/room/room-full-notice";
 import { RoomTopBar } from "@/components/room/room-top-bar";
-import { ChatPanel } from "@/components/room/chat-panel";
-import { CollaborativeEditor } from "@/components/room/collaborative-editor";
 import { useChat } from "@/hooks/use-chat";
 import { useLanguage } from "@/hooks/use-language";
 import { useParticipants } from "@/hooks/use-participants";
-import { useSync, type SyncStatus } from "@/hooks/use-sync";
+import { useSync, type SyncSession, type SyncStatus } from "@/hooks/use-sync";
 import { createPeerId } from "@/lib/ids";
-import { readStoredProfile, saveProfile, type Profile } from "@/lib/presence";
+import { readStoredProfile, saveProfile, type StoredProfile } from "@/lib/profile-storage";
+import type { Profile } from "@/lib/presence";
 import { guestPath, readHostToken, saveHostToken } from "@/lib/rooms";
 
 /**
@@ -24,7 +26,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const hostParam = useSearchParams().get("host");
   const [ready, setReady] = useState(false);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [storedProfile, setStoredProfile] = useState<Profile | null>(null);
+  const [storedProfile, setStoredProfile] = useState<StoredProfile | null>(null);
   const [hostToken, setHostToken] = useState<string | null>(null);
 
   useEffect(() => {
@@ -50,8 +52,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
           open={profile === null}
           roomId={roomId}
           initialProfile={storedProfile}
-          onEnter={(next) => {
-            saveProfile(next);
+          onEnter={(next, manualColor) => {
+            saveProfile(next.name, manualColor);
             setProfile(next);
           }}
         />
@@ -101,7 +103,7 @@ function RoomView({ roomId, profile, isHost, hostToken }: RoomViewProps) {
 
 interface RoomProps extends RoomViewProps {
   peerId: string;
-  session: NonNullable<ReturnType<typeof useSync>["session"]>;
+  session: SyncSession;
   syncStatus: SyncStatus;
   synced: boolean;
 }
@@ -117,8 +119,7 @@ function Room({ roomId, profile, isHost, hostToken, peerId, session, syncStatus,
     setChatOpen(window.matchMedia("(min-width: 768px)").matches);
   }, []);
 
-  const isFull = syncStatus === "full" || chat.status === "full";
-  if (isFull) {
+  if (chat.status === "full") {
     return <RoomFullNotice roomId={roomId} />;
   }
 
@@ -130,27 +131,34 @@ function Room({ roomId, profile, isHost, hostToken, peerId, session, syncStatus,
         hostToken={hostToken}
         participants={participants}
         localClientId={session.awareness.clientID}
-        language={language}
-        onLanguageChange={setLanguage}
         syncStatus={syncStatus}
         synced={synced}
         chatStatus={chat.status}
-        ttlMinutes={chat.ttlMinutes}
         chatOpen={chatOpen}
         unread={chat.unread}
         onToggleChat={() => setChatOpen((open) => !open)}
       />
-      <div className="relative flex min-h-0 flex-1">
-        <main className="min-w-0 flex-1">
-          <CollaborativeEditor doc={session.doc} awareness={session.awareness} />
-        </main>
+      <main className="relative flex min-h-0 flex-1">
+        <section aria-label="Editor colaborativo" className="flex min-w-0 flex-1 flex-col">
+          <EditorToolbar
+            doc={session.doc}
+            roomId={roomId}
+            language={language}
+            onLanguageChange={setLanguage}
+            languageDisabled={syncStatus !== "online"}
+            ttlMinutes={chat.ttlMinutes}
+          />
+          <div className="relative min-h-0 flex-1">
+            <CollaborativeEditor doc={session.doc} awareness={session.awareness} />
+          </div>
+        </section>
         <ChatPanel
           chat={chat}
           participantCount={participants.length}
           open={chatOpen}
           onClose={() => setChatOpen(false)}
         />
-      </div>
+      </main>
     </div>
   );
 }
