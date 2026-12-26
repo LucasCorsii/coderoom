@@ -1,10 +1,12 @@
 import { once } from "node:events";
-import type { AddressInfo } from "node:net";
+import { connect as openTcpSocket, type AddressInfo } from "node:net";
 import { WebSocket } from "ws";
+import { docs } from "y-websocket/bin/utils";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { CHAT_PATH, WS_CLOSE_CODE, type ChatServerMessage } from "@coderoom/shared";
-import { CHAT_RATE_CAPACITY } from "../chat.js";
+import { CHAT_PATH, WS_CLOSE_CODE, type ChatMessage, type ChatServerMessage } from "@coderoom/shared";
 import { createCodeRoomServer, type CodeRoomServer } from "../app.js";
+import { CHAT_RATE_CAPACITY } from "../chat.js";
+import { MAX_SOCKETS_PER_PEER } from "../rooms.js";
 
 /**
  * Integração do wiring: sobe o servidor de verdade e fala com ele por
@@ -32,13 +34,17 @@ let base: string;
 let httpBase: string;
 const clients: WebSocket[] = [];
 
+async function listen(target: CodeRoomServer): Promise<string> {
+  target.http.listen(0, "127.0.0.1");
+  await once(target.http, "listening");
+  const { port } = target.http.address() as AddressInfo;
+  return `ws://127.0.0.1:${port}`;
+}
+
 beforeAll(async () => {
-  server = createCodeRoomServer({ port: 0, roomTtlMinutes: 30 }, { sweepIntervalMs: 60_000 });
-  server.http.listen(0, "127.0.0.1");
-  await once(server.http, "listening");
-  const port = (server.http.address() as AddressInfo).port;
-  base = `ws://127.0.0.1:${port}`;
-  httpBase = `http://127.0.0.1:${port}`;
+  server = createCodeRoomServer({ port: 0, roomTtlMinutes: 30 });
+  base = await listen(server);
+  httpBase = base.replace("ws://", "http://");
 });
 
 afterEach(() => {
@@ -53,8 +59,8 @@ afterAll(async () => {
 });
 
 /** Abre um socket já colecionando os frames desde o início (nada se perde antes do `open`). */
-function connect(path: string): Client {
-  const ws = new WebSocket(`${base}${path}`);
+function connect(path: string, target = base): Client {
+  const ws = new WebSocket(`${target}${path}`);
   clients.push(ws);
 
   const frames: Frame[] = [];
@@ -119,11 +125,32 @@ function chatPath(room: string, peer?: string): string {
   return `${CHAT_PATH}?room=${room}${peer === undefined ? "" : `&peer=${peer}`}`;
 }
 
-/** Entra no chat (consome o histórico) e devolve o cliente. */
+/** Entra no chat (consome o histórico) e devolve nada: só garante que a conexão é válida. */
 async function joinChat(client: Client, author = AUTHOR): Promise<void> {
   await client.opened;
   expect((await client.nextJson()).type).toBe("chat.history");
   client.send({ type: "chat.join", author });
+}
+
+function expectDelivery(received: ChatServerMessage, expected: Partial<ChatMessage>, own: boolean): void {
+  expect(received).toMatchObject({ type: "chat.message", delivery: { own, message: expected } });
+}
+
+/** Envia uma requisição HTTP crua, sem cliente, para exercitar alvos que o parser rejeita. */
+function rawRequest(target: string, headers = "Host: localhost\r\nConnection: close\r\n"): Promise<string> {
+  const port = new URL(base).port;
+  return new Promise((resolve, reject) => {
+    const socket = openTcpSocket(Number(port), "127.0.0.1", () => {
+      socket.write(`GET ${target} HTTP/1.1\r\n${headers}\r\n`);
+    });
+    let response = "";
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk: string) => {
+      response += chunk;
+    });
+    socket.on("close", () => resolve(response));
+    socket.on("error", reject);
+  });
 }
 
 describe("HTTP", () => {
@@ -139,6 +166,27 @@ describe("HTTP", () => {
 
     expect(response.status).toBe(404);
   });
+
+  it("requisição com alvo que o parser de URL rejeita recebe 400 e não derruba o servidor", async () => {
+    for (const target of ["//[", "///[", "http://["]) {
+      expect(await rawRequest(target)).toMatch(/^HTTP\/1\.1 400/);
+    }
+
+    const health = await fetch(`${httpBase}/health`);
+    expect(health.status).toBe(200);
+  });
+
+  it("upgrade com alvo inválido é descartado e o servidor segue de pé", async () => {
+    const upgrade =
+      "Host: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n" +
+      "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n";
+
+    const response = await rawRequest("//[", upgrade);
+    expect(response === "" || /^HTTP\/1\.1 400/.test(response)).toBe(true);
+
+    const health = await fetch(`${httpBase}/health`);
+    expect(health.status).toBe(200);
+  });
 });
 
 describe("relay de chat", () => {
@@ -149,37 +197,54 @@ describe("relay de chat", () => {
     expect(await ana.nextJson()).toEqual({ type: "chat.history", messages: [], ttlMinutes: 30 });
   });
 
-  it("faz broadcast para todos da sala, inclusive para quem enviou", async () => {
+  it("faz broadcast para todos da sala, marcando como own só para quem enviou", async () => {
     const ana = connect(chatPath("hhh2345678", "ana"));
     const bruno = connect(chatPath("hhh2345678", "bruno"));
     await Promise.all([joinChat(ana), joinChat(bruno, { name: "Bruno", color: "#60a5fa" })]);
 
     ana.send({ type: "chat.send", text: "  olá  ", ref: "r1" });
 
-    for (const received of await Promise.all([ana.nextJson(), bruno.nextJson()])) {
-      expect(received).toMatchObject({
-        type: "chat.message",
-        message: { roomId: "hhh2345678", peerId: "ana", author: AUTHOR, text: "olá" },
-      });
+    const [recebidoPorAna, recebidoPorBruno] = await Promise.all([ana.nextJson(), bruno.nextJson()]);
+    const mensagemDeAna = { roomId: "hhh2345678", author: AUTHOR, text: "olá" };
+    expectDelivery(recebidoPorAna, mensagemDeAna, true);
+    expectDelivery(recebidoPorBruno, mensagemDeAna, false);
+
+    for (const received of [recebidoPorAna, recebidoPorBruno]) {
       if (received.type === "chat.message") {
-        expect(received.message.id).toHaveLength(21);
-        expect(received.message.sentAt).toBeGreaterThan(0);
+        expect(received.delivery.message.id).toHaveLength(21);
+        expect(received.delivery.message.sentAt).toBeGreaterThan(0);
       }
     }
 
     bruno.send({ type: "chat.send", text: "oi, Ana" });
-    await Promise.all([ana.nextJson(), bruno.nextJson()]);
+    const [deBrunoParaAna, deBrunoParaBruno] = await Promise.all([ana.nextJson(), bruno.nextJson()]);
+    const mensagemDeBruno = { roomId: "hhh2345678", author: { name: "Bruno", color: "#60a5fa" }, text: "oi, Ana" };
+    expectDelivery(deBrunoParaAna, mensagemDeBruno, false);
+    expectDelivery(deBrunoParaBruno, mensagemDeBruno, true);
+  });
+
+  it("o identificador do par remetente nunca vai ao wire", async () => {
+    const ana = connect(chatPath("hhh2345678", "ana"));
+
+    // O histórico já tem mensagens de "ana" e de "bruno": nenhum dos dois ids pode aparecer.
+    const history = await ana.nextJson();
+
+    const wire = JSON.stringify(history);
+    expect(wire).toContain("oi, Ana");
+    expect(wire).not.toContain("peerId");
+    expect(wire).not.toContain('"ana"');
+    expect(wire).not.toContain('"bruno"');
   });
 
   it("participante novo recebe o histórico ao conectar", async () => {
-    const ana = connect(chatPath("hhh2345678", "ana"));
-    await ana.opened;
+    const bruno = connect(chatPath("hhh2345678", "bruno"));
+    await bruno.opened;
 
-    expect(await ana.nextJson()).toEqual({
+    expect(await bruno.nextJson()).toEqual({
       type: "chat.history",
       messages: [
-        expect.objectContaining({ author: AUTHOR, text: "olá" }),
-        expect.objectContaining({ author: { name: "Bruno", color: "#60a5fa" }, text: "oi, Ana" }),
+        { own: false, message: expect.objectContaining({ author: AUTHOR, text: "olá" }) },
+        { own: true, message: expect.objectContaining({ author: { name: "Bruno", color: "#60a5fa" }, text: "oi, Ana" }) },
       ],
       ttlMinutes: 30,
     });
@@ -292,6 +357,72 @@ describe("salas de sync Yjs", () => {
     await p4.closed;
 
     await joinWhenVacant(chatPath(ROOM, "p5"));
+  });
+
+  it(`não deixa o mesmo par abrir mais que ${MAX_SOCKETS_PER_PEER} sockets`, async () => {
+    const ROOM = "z2x3c4v5b6";
+    const sockets = Array.from({ length: MAX_SOCKETS_PER_PEER }, () => connect(`/sync/${ROOM}?peer=solo`));
+    await Promise.all(sockets.map((socket) => socket.opened));
+
+    const umACoisa = connect(chatPath(ROOM, "solo"));
+    expect(await umACoisa.closed).toBe(WS_CLOSE_CODE.TOO_MANY_CONNECTIONS);
+
+    // O teto é por par: outra pessoa entra normalmente.
+    const outra = connect(chatPath(ROOM, "outra"));
+    await joinChat(outra);
+  });
+});
+
+describe("TTL das salas", () => {
+  it("sala vazia some ao completar o TTL, junto com o documento e o histórico", async () => {
+    const START = 1_700_000_000_000;
+    let now = START;
+    // Varredura periódica desligada na prática: o teste chama `sweep()` à mão.
+    const efemero = createCodeRoomServer(
+      { port: 0, roomTtlMinutes: 1 },
+      { now: () => now, sweepIntervalMs: 3_600_000 },
+    );
+    const efemeroBase = await listen(efemero);
+    const ROOM = "tt72345678";
+    const roomName = `/sync/${ROOM}`;
+
+    try {
+      const editor = connect(`/sync/${ROOM}?peer=ana`, efemeroBase);
+      await editor.opened;
+      await editor.nextBinary();
+      const chatDaAna = connect(chatPath(ROOM, "ana"), efemeroBase);
+      await joinChat(chatDaAna);
+      chatDaAna.send({ type: "chat.send", text: "mensagem que vai sumir" });
+      expect((await chatDaAna.nextJson()).type).toBe("chat.message");
+      expect(docs.has(roomName)).toBe(true);
+
+      editor.close();
+      chatDaAna.close();
+
+      // Antes de completar o TTL, nada é removido.
+      now = START + 30_000;
+      expect(efemero.sweep()).toEqual([]);
+
+      // Com o TTL completo, a sala é varrida. O relógio avança a cada tentativa
+      // porque o servidor registra a saída alguns ms depois do `close`.
+      let removidas: string[] = [];
+      for (let tentativa = 0; tentativa < 50 && removidas.length === 0; tentativa++) {
+        now += 30_000;
+        removidas = efemero.sweep();
+        if (removidas.length === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      }
+
+      expect(removidas).toEqual([roomName]);
+      expect(docs.has(roomName)).toBe(false);
+
+      const deVolta = connect(chatPath(ROOM, "bruno"), efemeroBase);
+      await deVolta.opened;
+      expect(await deVolta.nextJson()).toEqual({ type: "chat.history", messages: [], ttlMinutes: 1 });
+    } finally {
+      await efemero.close();
+    }
   });
 });
 

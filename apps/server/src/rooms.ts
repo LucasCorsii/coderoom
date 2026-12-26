@@ -20,19 +20,32 @@ export type RoomsState = Map<string, RoomState>;
 /** Ids de par maiores que isso são tratados como ausentes. */
 export const MAX_PEER_ID_LENGTH = 64;
 
+/**
+ * Teto de sockets que o mesmo par pode ter abertos numa sala. Um navegador usa
+ * dois (sync + chat); a folga cobre a sobreposição de uma reconexão e impede
+ * que um único `?peer=` abra sockets indefinidamente.
+ */
+export const MAX_SOCKETS_PER_PEER = 4;
+
 export function createRoomsState(): RoomsState {
   return new Map();
 }
 
-export type JoinResult = { ok: true; participants: number } | { ok: false; reason: "room_full" };
+export type JoinResult =
+  | { ok: true; participants: number }
+  | { ok: false; reason: "room_full" | "peer_limit" };
 
 /**
  * Registra mais um socket de `peerId` na sala (criando-a se preciso).
- * Recusa quando a sala já tem o máximo de participantes e o par é novo.
+ * Recusa quando o par já tem sockets demais abertos ou quando a sala já tem o
+ * máximo de participantes e o par é novo.
  */
 export function connectPeer(rooms: RoomsState, roomName: string, peerId: string): JoinResult {
   const room = rooms.get(roomName);
   const openSockets = room?.peers.get(peerId) ?? 0;
+  if (openSockets >= MAX_SOCKETS_PER_PEER) {
+    return { ok: false, reason: "peer_limit" };
+  }
   const isNewParticipant = openSockets === 0;
   const participants = room?.peers.size ?? 0;
 
@@ -90,7 +103,7 @@ export function sweepExpiredRooms(rooms: RoomsState, now: number, ttlMs: number)
 
 export type Admission =
   | { ok: true; peerId: string; participants: number }
-  | { ok: false; reason: "room_full" };
+  | { ok: false; reason: "room_full" | "peer_limit" };
 
 /**
  * Admite um socket na sala. Clientes genéricos (sem `?peer=`) recebem um id

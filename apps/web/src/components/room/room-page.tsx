@@ -69,7 +69,10 @@ interface RoomViewProps {
 
 /** Conecta o documento Yjs ao servidor e só então monta a sala. */
 function RoomView({ roomId, profile, isHost, hostToken }: RoomViewProps) {
-  const { session, status, synced } = useSync(roomId, profile);
+  // Um par por navegador, compartilhado pelo sync e pelo chat: é assim que o
+  // servidor conta este navegador como um participante só.
+  const [peerId] = useState(() => createPeerId());
+  const { session, status, synced } = useSync(roomId, profile, peerId, { seed: isHost });
 
   if (status === "full") {
     return <RoomFullNotice roomId={roomId} />;
@@ -88,6 +91,7 @@ function RoomView({ roomId, profile, isHost, hostToken }: RoomViewProps) {
       profile={profile}
       isHost={isHost}
       hostToken={hostToken}
+      peerId={peerId}
       session={session}
       syncStatus={status}
       synced={synced}
@@ -96,14 +100,13 @@ function RoomView({ roomId, profile, isHost, hostToken }: RoomViewProps) {
 }
 
 interface RoomProps extends RoomViewProps {
+  peerId: string;
   session: NonNullable<ReturnType<typeof useSync>["session"]>;
   syncStatus: SyncStatus;
   synced: boolean;
 }
 
-function Room({ roomId, profile, isHost, hostToken, session, syncStatus, synced }: RoomProps) {
-  // Um par por navegador: é o que o servidor conta como participante.
-  const [peerId] = useState(() => createPeerId());
+function Room({ roomId, profile, isHost, hostToken, peerId, session, syncStatus, synced }: RoomProps) {
   // No desktop o chat começa aberto; no celular começa recolhido para não cobrir o editor.
   const [chatOpen, setChatOpen] = useState(false);
   const chat = useChat(roomId, peerId, profile, chatOpen);
@@ -143,7 +146,6 @@ function Room({ roomId, profile, isHost, hostToken, session, syncStatus, synced 
         </main>
         <ChatPanel
           chat={chat}
-          peerId={peerId}
           participantCount={participants.length}
           open={chatOpen}
           onClose={() => setChatOpen(false)}

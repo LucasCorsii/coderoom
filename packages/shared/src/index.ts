@@ -64,6 +64,8 @@ export const WS_CLOSE_CODE = {
   ROOM_FULL: 4003,
   /** Sala inexistente ou parâmetros inválidos. */
   INVALID_ROOM: 4004,
+  /** O mesmo par abriu sockets demais na mesma sala. */
+  TOO_MANY_CONNECTIONS: 4005,
 } as const;
 
 /* ───────────────────────────── Chat ───────────────────────────── */
@@ -83,12 +85,20 @@ export interface ChatAuthor {
 export interface ChatMessage {
   id: string;
   roomId: string;
-  /** Par (navegador) que enviou; o cliente usa para reconhecer as próprias mensagens. */
-  peerId: string;
   author: ChatAuthor;
   text: string;
   /** Epoch em milissegundos. */
   sentAt: number;
+}
+
+/**
+ * Mensagem como chega a cada cliente. `own` marca as que o próprio cliente
+ * enviou — o servidor é quem sabe, então o identificador do remetente não
+ * precisa circular pela rede.
+ */
+export interface ChatDelivery {
+  message: ChatMessage;
+  own: boolean;
 }
 
 export type ChatErrorCode =
@@ -115,9 +125,9 @@ export type ChatClientMessage =
 /** Mensagens que o relay de chat envia aos clientes. */
 export type ChatServerMessage =
   /** Enviada ao conectar: histórico da sala e por quanto tempo ela sobrevive vazia. */
-  | { type: "chat.history"; messages: ChatMessage[]; ttlMinutes: number }
-  /** Broadcast para todos da sala, incluindo quem enviou. */
-  | { type: "chat.message"; message: ChatMessage }
+  | { type: "chat.history"; messages: ChatDelivery[]; ttlMinutes: number }
+  /** Broadcast para todos da sala, incluindo quem enviou (que recebe `own: true`). */
+  | { type: "chat.message"; delivery: ChatDelivery }
   /** Erro referente à última mensagem enviada por esta conexão. */
   | {
       type: "chat.error";

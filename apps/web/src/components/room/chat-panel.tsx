@@ -18,8 +18,6 @@ const timeFormatter = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute
 
 interface ChatPanelProps {
   chat: ChatHandle;
-  /** Par local, para reconhecer as próprias mensagens. */
-  peerId: string;
   participantCount: number;
   open: boolean;
   onClose: () => void;
@@ -30,7 +28,7 @@ interface ChatPanelProps {
  * vira uma tela cheia por cima do editor. Fica sempre montado (só escondido)
  * para preservar o rascunho e a posição da leitura.
  */
-export function ChatPanel({ chat, peerId, participantCount, open, onClose }: ChatPanelProps) {
+export function ChatPanel({ chat, participantCount, open, onClose }: ChatPanelProps) {
   const [draft, setDraft] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -38,7 +36,7 @@ export function ChatPanel({ chat, peerId, participantCount, open, onClose }: Cha
   const lastSeenError = useRef<ChatError | null>(null);
 
   const canSend = chat.status === "online" && !chat.blocked && draft.trim() !== "";
-  const lastMessageFromOthers = chat.messages.findLast((message) => message.peerId !== peerId) ?? null;
+  const lastMessageFromOthers = chat.messages.findLast((delivery) => !delivery.own)?.message ?? null;
 
   // Mensagem recusada (vazia, longa demais, rate limit): devolve o texto ao campo.
   useEffect(() => {
@@ -127,8 +125,7 @@ export function ChatPanel({ chat, peerId, participantCount, open, onClose }: Cha
           </p>
         ) : (
           <ol className="flex flex-col gap-2">
-            {chat.messages.map((message) => {
-              const own = message.peerId === peerId;
+            {chat.messages.map(({ message, own }) => {
               return (
                 <li key={message.id} className={cn("flex gap-2", own && "justify-end")}>
                   {!own && (

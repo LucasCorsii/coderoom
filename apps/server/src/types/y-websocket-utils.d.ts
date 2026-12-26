@@ -12,7 +12,8 @@ declare module "y-websocket/bin/utils" {
     readonly name: string;
     readonly conns: Map<WebSocket, Set<number>>;
     readonly awareness: Awareness;
-    destroy(): Promise<void>;
+    /** Síncrono, como o `Y.Doc.destroy()`. */
+    destroy(): void;
   }
 
   /** Documentos vivos no processo, indexados pelo nome da sala (o path do WebSocket). */

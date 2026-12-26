@@ -77,5 +77,6 @@ describe("nome da sala no servidor", () => {
   it("os códigos de fechamento estão na faixa reservada à aplicação", () => {
     expect(WS_CLOSE_CODE.ROOM_FULL).toBe(4003);
     expect(WS_CLOSE_CODE.INVALID_ROOM).toBe(4004);
+    expect(WS_CLOSE_CODE.TOO_MANY_CONNECTIONS).toBe(4005);
   });
 });

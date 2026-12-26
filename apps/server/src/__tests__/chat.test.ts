@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  MAX_AUTHOR_NAME_CHARS,
-  MAX_CHAT_MESSAGE_CHARS,
-  type ChatMessage,
-} from "@coderoom/shared";
+import { MAX_AUTHOR_NAME_CHARS, MAX_CHAT_MESSAGE_CHARS } from "@coderoom/shared";
 import {
   CHAT_HISTORY_LIMIT,
   CHAT_RATE_CAPACITY,
@@ -14,24 +10,28 @@ import {
   createChatConnection,
   createChatHistory,
   createTokenBucket,
+  deliverHistory,
   getHistory,
   parseInbound,
   takeToken,
+  toDelivery,
   validateAuthor,
   validateText,
   type ChatConnection,
   type ChatHistory,
   type ChatInbound,
+  type StoredMessage,
 } from "../chat.js";
 
 const T0 = 1_000_000;
-const ROOM = "chat:abcdefghj2";
+/** Mesmo nome que a sala de sync usa no servidor (ver `syncRoomName`). */
+const ROOM = "/sync/abcdefghj2";
 const ROOM_ID = "abcdefghj2";
 const PEER = "par-ana";
 const ANA = { name: "Ana", color: "#f87171" };
 
-function mensagem(id: string, texto = `mensagem ${id}`): ChatMessage {
-  return { id, roomId: ROOM_ID, peerId: PEER, author: ANA, text: texto, sentAt: T0 };
+function mensagem(id: string, texto = `mensagem ${id}`): StoredMessage {
+  return { message: { id, roomId: ROOM_ID, author: ANA, text: texto, sentAt: T0 }, peerId: PEER };
 }
 
 describe("validateAuthor", () => {
@@ -141,25 +141,27 @@ describe("parseInbound", () => {
 });
 
 describe("histórico", () => {
+  const ids = (history: ChatHistory, room: string) => getHistory(history, room).map((stored) => stored.message.id);
+
   it("começa vazio", () => {
     expect(getHistory(createChatHistory(), ROOM)).toEqual([]);
   });
 
-  it("guarda as mensagens na ordem em que chegam", () => {
+  it("guarda as mensagens na ordem em que chegam, com o par que enviou", () => {
     const history = createChatHistory();
     appendMessage(history, ROOM, mensagem("a"));
     appendMessage(history, ROOM, mensagem("b"));
 
-    expect(getHistory(history, ROOM).map((m) => m.id)).toEqual(["a", "b"]);
+    expect(getHistory(history, ROOM)).toEqual([mensagem("a"), mensagem("b")]);
   });
 
   it("mantém as salas separadas", () => {
     const history = createChatHistory();
-    appendMessage(history, "chat:aaaaaaaaaa", mensagem("a"));
-    appendMessage(history, "chat:bbbbbbbbbb", mensagem("b"));
+    appendMessage(history, "/sync/aaaaaaaaaa", mensagem("a"));
+    appendMessage(history, "/sync/bbbbbbbbbb", mensagem("b"));
 
-    expect(getHistory(history, "chat:aaaaaaaaaa").map((m) => m.id)).toEqual(["a"]);
-    expect(getHistory(history, "chat:bbbbbbbbbb").map((m) => m.id)).toEqual(["b"]);
+    expect(ids(history, "/sync/aaaaaaaaaa")).toEqual(["a"]);
+    expect(ids(history, "/sync/bbbbbbbbbb")).toEqual(["b"]);
   });
 
   it("getHistory devolve uma cópia", () => {
@@ -179,8 +181,8 @@ describe("histórico", () => {
 
     const mensagens = getHistory(history, ROOM);
     expect(mensagens).toHaveLength(CHAT_HISTORY_LIMIT);
-    expect(mensagens[0]?.id).toBe("6");
-    expect(mensagens.at(-1)?.id).toBe(String(CHAT_HISTORY_LIMIT + 5));
+    expect(mensagens[0]?.message.id).toBe("6");
+    expect(mensagens.at(-1)?.message.id).toBe(String(CHAT_HISTORY_LIMIT + 5));
   });
 
   it("clearHistory apaga a sala", () => {
@@ -190,7 +192,37 @@ describe("histórico", () => {
     clearHistory(history, ROOM);
 
     expect(getHistory(history, ROOM)).toEqual([]);
-    expect(clearHistory(history, "chat:naoexiste1")).toBeUndefined();
+    expect(clearHistory(history, "/sync/naoexiste1")).toBeUndefined();
+  });
+});
+
+describe("entrega ao cliente", () => {
+  it("marca como own só as mensagens do próprio par", () => {
+    expect(toDelivery(mensagem("a"), PEER)).toEqual({ message: mensagem("a").message, own: true });
+    expect(toDelivery(mensagem("a"), "par-bruno")).toEqual({ message: mensagem("a").message, own: false });
+    expect(toDelivery(mensagem("a"), null)).toEqual({ message: mensagem("a").message, own: false });
+  });
+
+  it("entrega o histórico na ordem, com a marca de cada mensagem", () => {
+    const history = createChatHistory();
+    appendMessage(history, ROOM, mensagem("a"));
+    appendMessage(history, ROOM, { message: mensagem("b").message, peerId: "par-bruno" });
+
+    expect(deliverHistory(history, ROOM, PEER)).toEqual([
+      { message: mensagem("a").message, own: true },
+      { message: mensagem("b").message, own: false },
+    ]);
+  });
+
+  it("o que vai ao wire não carrega o identificador do remetente", () => {
+    const history = createChatHistory();
+    appendMessage(history, ROOM, mensagem("a"));
+
+    const wire = JSON.stringify(deliverHistory(history, ROOM, "par-bruno"));
+
+    expect(wire).toContain('"text":"mensagem a"');
+    expect(wire).not.toContain(PEER);
+    expect(wire).not.toContain("peerId");
   });
 });
 
@@ -326,13 +358,13 @@ describe("applyInbound", () => {
     const { history, join, send } = setup();
     join();
 
-    expect(send("  olá  ", "ref-1", T0 + 250)).toEqual({
-      type: "message",
-      message: { id: "id-1", roomId: ROOM_ID, peerId: PEER, author: ANA, text: "olá", sentAt: T0 + 250 },
-    });
-    expect(getHistory(history, ROOM)).toEqual([
-      { id: "id-1", roomId: ROOM_ID, peerId: PEER, author: ANA, text: "olá", sentAt: T0 + 250 },
-    ]);
+    const gravada: StoredMessage = {
+      message: { id: "id-1", roomId: ROOM_ID, author: ANA, text: "olá", sentAt: T0 + 250 },
+      peerId: PEER,
+    };
+
+    expect(send("  olá  ", "ref-1", T0 + 250)).toEqual({ type: "message", stored: gravada });
+    expect(getHistory(history, ROOM)).toEqual([gravada]);
   });
 
   it("o broadcast inclui quem enviou (a mensagem já está no histórico)", () => {
@@ -341,7 +373,7 @@ describe("applyInbound", () => {
 
     const resultado = send("primeira");
     expect(resultado.type).toBe("message");
-    expect(getHistory(history, ROOM).map((m) => m.text)).toEqual(["primeira"]);
+    expect(getHistory(history, ROOM).map((stored) => stored.message.text)).toEqual(["primeira"]);
   });
 
   it("rejeições não gravam no histórico", () => {

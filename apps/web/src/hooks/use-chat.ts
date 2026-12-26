@@ -1,85 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useReducer, useRef } from "react";
-import {
-  CHAT_PATH,
-  WS_CLOSE_CODE,
-  type ChatErrorCode,
-  type ChatMessage,
-  type ChatServerMessage,
-} from "@coderoom/shared";
+import { CHAT_PATH, WS_CLOSE_CODE, type ChatServerMessage } from "@coderoom/shared";
 import { createMessageRef } from "@/lib/ids";
 import { getServerWsUrl } from "@/lib/server-url";
+import { chatReducer, INITIAL_CHAT_STATE, type ChatState } from "@/lib/chat-reducer";
 
-export type ChatStatus = "connecting" | "online" | "offline" | "full";
-
-export interface ChatError {
-  code: ChatErrorCode;
-  message: string;
-  /** Texto da mensagem recusada, para devolver ao campo de digitação. */
-  draft: string | null;
-}
-
-interface ChatState {
-  status: ChatStatus;
-  messages: ChatMessage[];
-  /** Mensagens que chegaram com o painel recolhido e ainda não foram vistas. */
-  unread: number;
-  /** TTL da sala, informado pelo servidor ao conectar. */
-  ttlMinutes: number | null;
-  error: ChatError | null;
-  /** True enquanto o servidor pede para esperar (rate limit). */
-  blocked: boolean;
-  /** Painel aberto? Fica no reducer para o cálculo de não lidas ficar em um lugar só. */
-  open: boolean;
-}
-
-type ChatAction =
-  | { type: "open"; open: boolean }
-  | { type: "status"; status: ChatStatus }
-  | { type: "history"; messages: ChatMessage[]; ttlMinutes: number }
-  | { type: "message"; message: ChatMessage }
-  | { type: "error"; error: ChatError; blocked: boolean }
-  | { type: "unblock" }
-  | { type: "dismiss-error" };
-
-function reducer(state: ChatState, action: ChatAction): ChatState {
-  switch (action.type) {
-    case "open":
-      return { ...state, open: action.open, unread: action.open ? 0 : state.unread };
-    case "status":
-      return state.status === action.status ? state : { ...state, status: action.status };
-    case "history":
-      // O servidor é a fonte da verdade: ao reconectar, o histórico substitui a lista local.
-      return { ...state, messages: action.messages, ttlMinutes: action.ttlMinutes };
-    case "message": {
-      if (state.messages.some((message) => message.id === action.message.id)) {
-        return state;
-      }
-      return {
-        ...state,
-        messages: [...state.messages, action.message],
-        unread: state.open ? state.unread : state.unread + 1,
-      };
-    }
-    case "error":
-      return { ...state, error: action.error, blocked: action.blocked };
-    case "unblock":
-      return state.blocked ? { ...state, blocked: false } : state;
-    case "dismiss-error":
-      return state.error === null ? state : { ...state, error: null };
-  }
-}
-
-const INITIAL_STATE: ChatState = {
-  status: "connecting",
-  messages: [],
-  unread: 0,
-  ttlMinutes: null,
-  error: null,
-  blocked: false,
-  open: false,
-};
+export type { ChatError, ChatState, ChatStatus } from "@/lib/chat-reducer";
 
 const MAX_BACKOFF_MS = 8_000;
 /** Guarda rascunhos só o suficiente para cobrir mensagens em voo. */
@@ -94,6 +21,8 @@ export interface ChatHandle extends ChatState {
 /**
  * Conexão com o relay de chat da sala. Envia `chat.join` ao abrir, recebe o
  * histórico, reconecta com backoff e conta não lidas enquanto o painel está fechado.
+ *
+ * `peerId` é o mesmo do socket de sync: o servidor conta um participante por par.
  */
 export function useChat(
   roomId: string,
@@ -101,7 +30,7 @@ export function useChat(
   author: { name: string; color: string },
   open: boolean,
 ): ChatHandle {
-  const [state, dispatch] = useReducer(reducer, INITIAL_STATE);
+  const [state, dispatch] = useReducer(chatReducer, INITIAL_CHAT_STATE);
   const socketRef = useRef<WebSocket | null>(null);
   const draftsRef = useRef(new Map<string, string>());
   /** Até quando o servidor pediu para esperar (epoch ms). Lido por `send`, fora do render. */
@@ -134,7 +63,7 @@ export function useChat(
           dispatch({ type: "history", messages: message.messages, ttlMinutes: message.ttlMinutes });
           break;
         case "chat.message":
-          dispatch({ type: "message", message: message.message });
+          dispatch({ type: "message", delivery: message.delivery });
           break;
         case "chat.error": {
           const draft = message.ref === undefined ? null : (draftsRef.current.get(message.ref) ?? null);

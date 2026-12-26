@@ -3,6 +3,7 @@ import {
   MAX_CHAT_MESSAGE_CHARS,
   MAX_CHAT_REF_LENGTH,
   type ChatAuthor,
+  type ChatDelivery,
   type ChatErrorCode,
   type ChatMessage,
 } from "@coderoom/shared";
@@ -94,30 +95,48 @@ export function parseInbound(raw: unknown): ParsedInbound | null {
 
 /* ─────────────────────────── Histórico ─────────────────────────── */
 
+/** Registro interno: a mensagem como vai ao cliente + o par que enviou. */
+export interface StoredMessage {
+  message: ChatMessage;
+  peerId: string;
+}
+
 /** Histórico por sala: nome da sala → mensagens, da mais antiga para a mais recente. */
-export type ChatHistory = Map<string, ChatMessage[]>;
+export type ChatHistory = Map<string, StoredMessage[]>;
 
 export function createChatHistory(): ChatHistory {
   return new Map();
 }
 
 /** Guarda a mensagem e descarta as mais antigas acima de `CHAT_HISTORY_LIMIT`. */
-export function appendMessage(history: ChatHistory, roomName: string, message: ChatMessage): void {
+export function appendMessage(history: ChatHistory, roomName: string, stored: StoredMessage): void {
   const messages = history.get(roomName) ?? [];
-  messages.push(message);
+  messages.push(stored);
   if (messages.length > CHAT_HISTORY_LIMIT) {
     messages.splice(0, messages.length - CHAT_HISTORY_LIMIT);
   }
   history.set(roomName, messages);
 }
 
-/** Cópia do histórico da sala (para serializar sem expor o array interno). */
-export function getHistory(history: ChatHistory, roomName: string): ChatMessage[] {
+/** Cópia do histórico da sala (para usar sem expor o array interno). */
+export function getHistory(history: ChatHistory, roomName: string): StoredMessage[] {
   return [...(history.get(roomName) ?? [])];
 }
 
 export function clearHistory(history: ChatHistory, roomName: string): void {
   history.delete(roomName);
+}
+
+/**
+ * Prepara uma mensagem para ir ao cliente `viewerPeerId`. É o único ponto em
+ * que o par remetente é lido: no wire só sai a mensagem e a marca `own`.
+ */
+export function toDelivery(stored: StoredMessage, viewerPeerId: string | null): ChatDelivery {
+  return { message: stored.message, own: stored.peerId === viewerPeerId };
+}
+
+export function deliverHistory(history: ChatHistory, roomName: string, viewerPeerId: string): ChatDelivery[] {
+  return getHistory(history, roomName).map((stored) => toDelivery(stored, viewerPeerId));
 }
 
 /* ─────────────────────── Rate limit (token bucket) ─────────────────────── */
@@ -178,7 +197,7 @@ export function createChatConnection(now: number): ChatConnection {
 
 export type ChatInbound =
   | { type: "joined" }
-  | { type: "message"; message: ChatMessage }
+  | { type: "message"; stored: StoredMessage }
   | { type: "rejected"; code: ChatErrorCode; ref?: string; retryInMs?: number };
 
 /**
@@ -229,14 +248,16 @@ export function applyInbound(input: {
     return { type: "rejected", code: "rate_limited", ref: parsed.ref, retryInMs: rate.retryInMs };
   }
 
-  const message: ChatMessage = {
-    id: newId(),
-    roomId,
+  const stored: StoredMessage = {
+    message: {
+      id: newId(),
+      roomId,
+      author: connection.author,
+      text: text.value,
+      sentAt: now,
+    },
     peerId,
-    author: connection.author,
-    text: text.value,
-    sentAt: now,
   };
-  appendMessage(history, roomName, message);
-  return { type: "message", message };
+  appendMessage(history, roomName, stored);
+  return { type: "message", stored };
 }

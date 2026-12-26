@@ -14,23 +14,35 @@ import {
   clearHistory,
   createChatConnection,
   createChatHistory,
-  getHistory,
+  deliverHistory,
+  toDelivery,
   type ChatHistory,
+  type StoredMessage,
 } from "./chat.js";
 import type { Config } from "./config.js";
 import { createId } from "./ids.js";
-import { admitPeer, createRoomsState, disconnectPeer, sweepExpiredRooms, type RoomsState } from "./rooms.js";
+import {
+  admitPeer,
+  createRoomsState,
+  disconnectPeer,
+  sweepExpiredRooms,
+  type RoomsState,
+} from "./rooms.js";
 
 export interface CodeRoomServer {
   http: Server;
   sync: WebSocketServer;
   chat: WebSocketServer;
+  /** Aplica o TTL agora e devolve os nomes das salas removidas. */
+  sweep(): string[];
   close(): Promise<void>;
 }
 
 export interface CodeRoomServerOptions {
   /** Com que frequência as salas vazias expiradas são varridas. */
   sweepIntervalMs?: number;
+  /** Relógio injetável (epoch ms), para testes determinísticos do TTL. */
+  now?: () => number;
 }
 
 const DEFAULT_SWEEP_INTERVAL_MS = 60_000;
@@ -38,6 +50,13 @@ const DEFAULT_SWEEP_INTERVAL_MS = 60_000;
 const CHAT_PING_INTERVAL_MS = 30_000;
 const SYNC_MAX_PAYLOAD_BYTES = 4 * 1024 * 1024;
 const CHAT_MAX_PAYLOAD_BYTES = 64 * 1024;
+
+type Refusal = "room_full" | "peer_limit";
+
+const REFUSAL_REASONS: Record<Refusal, { code: number; reason: string }> = {
+  room_full: { code: WS_CLOSE_CODE.ROOM_FULL, reason: "sala cheia" },
+  peer_limit: { code: WS_CLOSE_CODE.TOO_MANY_CONNECTIONS, reason: "conexões demais para o mesmo par" },
+};
 
 /**
  * Um processo, uma porta. Toda decisão (limite de participantes, TTL,
@@ -50,6 +69,7 @@ export function createCodeRoomServer(config: Config, options: CodeRoomServerOpti
   /** Sockets de chat por sala, para o broadcast. */
   const chatSockets = new Map<string, Set<WebSocket>>();
   const ttlMs = config.roomTtlMinutes * 60_000;
+  const now = options.now ?? Date.now;
 
   const http = createServer(handleHttpRequest);
   // Duas instâncias sem servidor HTTP próprio: o `upgrade` decide qual atende.
@@ -57,7 +77,12 @@ export function createCodeRoomServer(config: Config, options: CodeRoomServerOpti
   const chat = new WebSocketServer({ noServer: true, maxPayload: CHAT_MAX_PAYLOAD_BYTES });
 
   http.on("upgrade", (request, socket, head) => {
-    const target = isChatUpgrade(parseUrl(request).pathname) ? chat : sync;
+    const url = parseUrl(request);
+    if (url === null) {
+      socket.destroy();
+      return;
+    }
+    const target = isChatUpgrade(url.pathname) ? chat : sync;
     target.handleUpgrade(request, socket, head, (ws) => {
       target.emit("connection", ws, request);
     });
@@ -66,25 +91,32 @@ export function createCodeRoomServer(config: Config, options: CodeRoomServerOpti
   sync.on("connection", handleSyncConnection);
   chat.on("connection", handleChatConnection);
 
-  const sweeper = setInterval(sweepExpired, options.sweepIntervalMs ?? DEFAULT_SWEEP_INTERVAL_MS);
+  const sweeper = setInterval(sweep, options.sweepIntervalMs ?? DEFAULT_SWEEP_INTERVAL_MS);
   sweeper.unref();
 
   /** Remove as salas vazias há mais tempo que o TTL e libera os recursos delas. */
-  function sweepExpired(): void {
-    for (const roomName of sweepExpiredRooms(rooms, Date.now(), ttlMs)) {
+  function sweep(): string[] {
+    const expired = sweepExpiredRooms(rooms, now(), ttlMs);
+    for (const roomName of expired) {
       const doc = docs.get(roomName);
       if (doc !== undefined) {
-        void doc.destroy();
+        doc.destroy();
         docs.delete(roomName);
       }
       clearHistory(history, roomName);
       chatSockets.delete(roomName);
     }
+    return expired;
   }
 
   function handleHttpRequest(request: IncomingMessage, response: ServerResponse): void {
-    const { pathname } = parseUrl(request);
-    if (request.method === "GET" && pathname === "/health") {
+    const url = parseUrl(request);
+    if (url === null) {
+      response.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
+      response.end("Requisição inválida.");
+      return;
+    }
+    if (request.method === "GET" && url.pathname === "/health") {
       response.writeHead(200, {
         "content-type": "application/json; charset=utf-8",
         "cache-control": "no-store",
@@ -99,26 +131,30 @@ export function createCodeRoomServer(config: Config, options: CodeRoomServerOpti
   /** `/sync/<sala>` (ou qualquer path fora de /chat): sala de sync Yjs cujo nome é o path. */
   function handleSyncConnection(ws: WebSocket, request: IncomingMessage): void {
     const url = parseUrl(request);
+    ws.on("error", logSocketError);
+    if (url === null) {
+      ws.close(WS_CLOSE_CODE.INVALID_ROOM, "sala inválida");
+      return;
+    }
     const roomName = url.pathname;
 
-    ws.on("error", logSocketError);
     const admission = admitPeer(rooms, roomName, url.searchParams.get("peer"), createId);
     if (!admission.ok) {
-      ws.close(WS_CLOSE_CODE.ROOM_FULL, "sala cheia");
+      refuse(ws, admission.reason);
       return;
     }
 
-    ws.on("close", () => disconnectPeer(rooms, roomName, admission.peerId, Date.now()));
+    ws.on("close", () => disconnectPeer(rooms, roomName, admission.peerId, now()));
     setupWSConnection(ws, request, { docName: roomName });
   }
 
   /** `/chat?room=<código>&peer=<id>`: relay de chat da sala. */
   function handleChatConnection(ws: WebSocket, request: IncomingMessage): void {
     const url = parseUrl(request);
-    const roomId = url.searchParams.get("room");
     ws.on("error", logSocketError);
+    const roomId = url?.searchParams.get("room") ?? null;
 
-    if (roomId === null || !isRoomId(roomId)) {
+    if (url === null || roomId === null || !isRoomId(roomId)) {
       ws.close(WS_CLOSE_CODE.INVALID_ROOM, "sala inválida");
       return;
     }
@@ -127,11 +163,11 @@ export function createCodeRoomServer(config: Config, options: CodeRoomServerOpti
     const roomName = syncRoomName(roomId);
     const admission = admitPeer(rooms, roomName, url.searchParams.get("peer"), createId);
     if (!admission.ok) {
-      ws.close(WS_CLOSE_CODE.ROOM_FULL, "sala cheia");
+      refuse(ws, admission.reason);
       return;
     }
 
-    const connection = createChatConnection(Date.now());
+    const connection = createChatConnection(now());
     const peers = chatSockets.get(roomName) ?? new Set<WebSocket>();
     peers.add(ws);
     chatSockets.set(roomName, peers);
@@ -139,7 +175,7 @@ export function createCodeRoomServer(config: Config, options: CodeRoomServerOpti
     // Participante novo recebe o histórico ao conectar.
     sendJson(ws, {
       type: "chat.history",
-      messages: getHistory(history, roomName),
+      messages: deliverHistory(history, roomName, admission.peerId),
       ttlMinutes: config.roomTtlMinutes,
     });
 
@@ -165,12 +201,12 @@ export function createCodeRoomServer(config: Config, options: CodeRoomServerOpti
         roomName,
         roomId,
         peerId: admission.peerId,
-        now: Date.now(),
+        now: now(),
         newId: createId,
       });
 
       if (result.type === "message") {
-        broadcast(peers, { type: "chat.message", message: result.message });
+        broadcastDelivery(ws, peers, result.stored);
       } else if (result.type === "rejected") {
         sendJson(ws, {
           type: "chat.error",
@@ -188,7 +224,7 @@ export function createCodeRoomServer(config: Config, options: CodeRoomServerOpti
       if (peers.size === 0) {
         chatSockets.delete(roomName);
       }
-      disconnectPeer(rooms, roomName, admission.peerId, Date.now());
+      disconnectPeer(rooms, roomName, admission.peerId, now());
     });
   }
 
@@ -196,6 +232,7 @@ export function createCodeRoomServer(config: Config, options: CodeRoomServerOpti
     http,
     sync,
     chat,
+    sweep,
     async close() {
       clearInterval(sweeper);
       for (const client of chat.clients) client.terminate();
@@ -205,7 +242,7 @@ export function createCodeRoomServer(config: Config, options: CodeRoomServerOpti
         http.close((error) => (error ? reject(error) : resolve()));
       });
       for (const doc of docs.values()) {
-        void doc.destroy();
+        doc.destroy();
       }
       docs.clear();
     },
@@ -214,8 +251,13 @@ export function createCodeRoomServer(config: Config, options: CodeRoomServerOpti
 
 /* ─────────────────────────── Auxiliares ─────────────────────────── */
 
-function parseUrl(request: IncomingMessage): URL {
-  return new URL(request.url ?? "/", "http://coderoom.local");
+/** Devolve `null` para alvos que o parser de URL rejeita (ex.: `//[`). */
+function parseUrl(request: IncomingMessage): URL | null {
+  try {
+    return new URL(request.url ?? "/", "http://coderoom.local");
+  } catch {
+    return null;
+  }
 }
 
 function isChatUpgrade(pathname: string): boolean {
@@ -241,11 +283,20 @@ function toUtf8(data: RawData): string {
   return data.toString("utf8");
 }
 
-function broadcast(peers: Set<WebSocket>, message: ChatServerMessage): void {
-  const frame = JSON.stringify(message);
+function refuse(ws: WebSocket, reason: Refusal): void {
+  ws.close(REFUSAL_REASONS[reason].code, REFUSAL_REASONS[reason].reason);
+}
+
+/**
+ * Dois frames por mensagem: quem enviou recebe `own: true`. O identificador
+ * do par remetente nunca vai ao wire — só o servidor o conhece.
+ */
+function broadcastDelivery(sender: WebSocket, peers: Set<WebSocket>, stored: StoredMessage): void {
+  const toSender: ChatServerMessage = { type: "chat.message", delivery: toDelivery(stored, stored.peerId) };
+  const toOthers: ChatServerMessage = { type: "chat.message", delivery: toDelivery(stored, null) };
   for (const peer of peers) {
     if (peer.readyState === WebSocket.OPEN) {
-      peer.send(frame);
+      peer.send(JSON.stringify(peer === sender ? toSender : toOthers));
     }
   }
 }

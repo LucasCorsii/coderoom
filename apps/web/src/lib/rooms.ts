@@ -19,17 +19,24 @@ export function absoluteUrl(path: string): string {
   return configured.length > 0 ? `${configured}${path}` : `${window.location.origin}${path}`;
 }
 
-export function saveHostToken(roomId: string, token: string): void {
+/** Só guarda token de verdade; `?host=` vazio não faz de ninguém host. */
+export function saveHostToken(roomId: string, token: string): boolean {
+  if (token.trim() === "") {
+    return false;
+  }
   try {
     window.localStorage.setItem(HOST_TOKEN_PREFIX + roomId, token);
+    return true;
   } catch {
     // Storage indisponível (modo privado, quota): a pessoa segue como convidado.
+    return false;
   }
 }
 
 export function readHostToken(roomId: string): string | null {
   try {
-    return window.localStorage.getItem(HOST_TOKEN_PREFIX + roomId);
+    const token = window.localStorage.getItem(HOST_TOKEN_PREFIX + roomId);
+    return token !== null && token.trim() !== "" ? token : null;
   } catch {
     return null;
   }

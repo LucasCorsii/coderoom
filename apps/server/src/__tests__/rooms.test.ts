@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MAX_PARTICIPANTS_PER_ROOM } from "@coderoom/shared";
 import {
   MAX_PEER_ID_LENGTH,
+  MAX_SOCKETS_PER_PEER,
   admitPeer,
   connectPeer,
   countParticipants,
@@ -94,6 +95,28 @@ describe("connectPeer / disconnectPeer", () => {
     expect(() => disconnectPeer(rooms, "/sync/naoexiste1", "ana", T0)).not.toThrow();
     expect(() => disconnectPeer(rooms, ROOM, "fantasma", T0)).not.toThrow();
     expect(rooms).toEqual(before);
+  });
+
+  it(`limita um mesmo par a ${MAX_SOCKETS_PER_PEER} sockets abertos`, () => {
+    const rooms = createRoomsState();
+    for (let i = 0; i < MAX_SOCKETS_PER_PEER; i++) {
+      expect(connectPeer(rooms, ROOM, "ana").ok).toBe(true);
+    }
+
+    expect(connectPeer(rooms, ROOM, "ana")).toEqual({ ok: false, reason: "peer_limit" });
+    expect(countParticipants(rooms, ROOM)).toBe(1);
+
+    // Fechar um socket libera a vaga do par.
+    disconnectPeer(rooms, ROOM, "ana", T0);
+    expect(connectPeer(rooms, ROOM, "ana")).toEqual({ ok: true, participants: 1 });
+  });
+
+  it("o teto por par não interfere nas vagas dos outros participantes", () => {
+    const rooms = createRoomsState();
+    connectPeer(rooms, ROOM, "ana");
+    connectPeer(rooms, ROOM, "ana");
+
+    expect(connectPeer(rooms, ROOM, "bruno")).toEqual({ ok: true, participants: 2 });
   });
 });
 
@@ -244,5 +267,14 @@ describe("admitPeer", () => {
     fillRoom(rooms);
 
     expect(admitPeer(rooms, ROOM, "quinto", () => "gerado")).toEqual({ ok: false, reason: "room_full" });
+  });
+
+  it("repassa a recusa por teto de sockets do mesmo par", () => {
+    const rooms = createRoomsState();
+    for (let i = 0; i < MAX_SOCKETS_PER_PEER; i++) {
+      connectPeer(rooms, ROOM, "ana");
+    }
+
+    expect(admitPeer(rooms, ROOM, "ana", () => "gerado")).toEqual({ ok: false, reason: "peer_limit" });
   });
 });
