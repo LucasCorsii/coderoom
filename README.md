@@ -95,7 +95,7 @@ packages/shared  Tipos das mensagens de chat, constantes e validadores — zero 
 
 **CodeMirror 6 em vez de Monaco.** O ecossistema Yjs tem binding oficial para o CodeMirror (`y-codemirror.next`), em que cursor e seleção remotos são cidadãos de primeira classe — é o que faz a presença funcionar sem código extra. Monaco só tem binding comunitário e um bundle bem maior. A rota da sala carrega ~270 kB só nela; a landing não paga por isso.
 
-**Protocolo y-websocket em vez de sync artesanal.** O cliente usa o `WebsocketProvider` padrão e o servidor usa os utilitários oficiais (`setupWSConnection`). Com isso ganhamos de graça o relay do CRDT, o relay de awareness, a reconexão com backoff e o ping/pong. Um protocolo próprio reimplantaria tudo isso sem ganho. O `y-websocket` está fixado em `^2.1.0` nos dois lados: a versão 3 não exporta mais os utilitários de servidor.
+**Protocolo y-websocket em vez de sync artesanal.** O cliente usa o `WebsocketProvider` padrão e o servidor usa os utilitários oficiais (`setupWSConnection`). Com isso ganhamos de graça o relay do CRDT, o relay de awareness, a reconexão com backoff e o ping/pong. Um protocolo próprio reimplantaria tudo isso sem ganho. O `y-websocket` está fixado em `^2.1.0` nos dois lados: a versão 3 não exporta mais os utilitários de servidor (em `npm view y-websocket@3 exports` só aparece o entry principal; a 2.1 também exporta `./bin/utils`).
 
 **Sem banco de dados no MVP.** Salas, documentos e histórico de chat vivem em memória. O que precisa de persistência (histórico, replay) só entra na Fase 3, junto com o Postgres.
 
@@ -155,13 +155,13 @@ Só o que a stack pede. Cada dependência declarada corresponde a um item da sta
 | Yjs | `yjs` (web), `y-protocols` (servidor), `y-websocket` |
 | `nanoid` (web e servidor) | `nanoid` |
 | Servidor Node | `ws` |
-| Ferramentas | `vitest`, `eslint`, `eslint-config-next`, `@eslint/eslintrc`, `concurrently` (script `dev` da raiz) |
+| Ferramentas | `vitest` (runner em `apps/server`; o web declara porque seus testes o importam), `eslint`, `eslint-config-next`, `@eslint/eslintrc`, `concurrently` (script `dev` da raiz) |
 
 Nada de banco de dados, autenticação, execução de código, animação, WebRTC, vídeo ou áudio.
 
 ## Testes e CI
 
-`npm test` roda 174 testes com Vitest. O runner fica em `apps/server` e é o único do monorepo; ele também roda os testes da lógica pura do web, que moram ao lado do código em `apps/web/src/lib/__tests__`.
+`npm test` roda 175 testes com Vitest. O runner fica em `apps/server` e é o único do monorepo; ele também roda os testes da lógica pura do web, que moram ao lado do código em `apps/web/src/lib/__tests__`.
 
 No servidor (`apps/server/src/__tests__`):
 
