@@ -45,6 +45,13 @@ describe("chatReducer", () => {
     expect(state.messages).toHaveLength(1);
   });
 
+  it("o eco de uma mensagem própria não conta como não lida, mesmo com o painel fechado", () => {
+    const state = run(withPanel(false), { type: "message", delivery: delivery("a", true) });
+
+    expect(state.messages).toHaveLength(1);
+    expect(state.unread).toBe(0);
+  });
+
   it("acumula não lidas e zera ao abrir o painel", () => {
     const state = run(
       withPanel(false),

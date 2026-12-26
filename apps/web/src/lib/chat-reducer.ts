@@ -65,7 +65,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return {
         ...state,
         messages: [...state.messages, action.delivery],
-        unread: state.open ? state.unread : state.unread + 1,
+        // Mensagem própria (o eco de um envio) nunca é "não lida".
+        unread: state.open || action.delivery.own ? state.unread : state.unread + 1,
       };
     }
     case "error":
