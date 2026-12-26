@@ -32,6 +32,10 @@ export interface SyncOptions {
   seed: boolean;
 }
 
+/** Espera antes de reconectar depois que o servidor recusa por teto de sockets do par. */
+const PEER_LIMIT_RETRY_BASE_MS = 2_000;
+const PEER_LIMIT_RETRY_MAX_MS = 30_000;
+
 /**
  * Documento Yjs da sala conectado ao servidor pelo `WebsocketProvider` padrão.
  * O provider cuida de sync, awareness (presença/cursor) e reconexão automática.
@@ -55,9 +59,12 @@ export function useSync(roomId: string, profile: Profile, peerId: string, option
     provider.awareness.setLocalStateField("user", { name, color, colorLight: `${color}40` });
 
     let roomIsFull = false;
+    let peerRetries = 0;
+    let peerRetryTimer: number | undefined;
     const handleStatus = (event: { status: "connected" | "disconnected" | "connecting" }) => {
       if (roomIsFull) return;
       if (event.status === "connected") {
+        peerRetries = 0;
         setStatus("online");
       } else if (event.status === "connecting") {
         setStatus("connecting");
@@ -72,11 +79,23 @@ export function useSync(roomId: string, profile: Profile, peerId: string, option
       }
     };
     const handleClose = (event: CloseEvent | null) => {
-      // Sala cheia: o servidor fecha com um código próprio; parar de tentar de novo.
-      if (event !== null && event.code === WS_CLOSE_CODE.ROOM_FULL) {
+      if (event === null) return;
+      if (event.code === WS_CLOSE_CODE.ROOM_FULL) {
+        // Sala cheia: o servidor fecha com um código próprio; parar de tentar de novo.
         roomIsFull = true;
         setStatus("full");
         provider.disconnect();
+        return;
+      }
+      if (event.code === WS_CLOSE_CODE.TOO_MANY_CONNECTIONS) {
+        // Há sockets antigos deste navegador que o servidor ainda não expulsou.
+        // O provider reconectaria em 100 ms; esperamos com backoff em vez de
+        // ficar batendo na porta até a vaga do par liberar.
+        provider.disconnect();
+        const delay = Math.min(PEER_LIMIT_RETRY_BASE_MS * 2 ** peerRetries, PEER_LIMIT_RETRY_MAX_MS);
+        peerRetries += 1;
+        setStatus("offline");
+        peerRetryTimer = window.setTimeout(() => provider.connect(), delay);
       }
     };
     // Erros de conexão não precisam de tratamento: o provider reconecta sozinho.
@@ -89,6 +108,7 @@ export function useSync(roomId: string, profile: Profile, peerId: string, option
     setSession({ doc, awareness: provider.awareness });
 
     return () => {
+      window.clearTimeout(peerRetryTimer);
       provider.destroy();
       doc.destroy();
     };

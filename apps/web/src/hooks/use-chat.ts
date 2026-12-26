@@ -9,6 +9,8 @@ import { chatReducer, INITIAL_CHAT_STATE, type ChatState } from "@/lib/chat-redu
 export type { ChatError, ChatState, ChatStatus } from "@/lib/chat-reducer";
 
 const MAX_BACKOFF_MS = 8_000;
+/** Espera antes de reconectar depois que o servidor recusa por teto de sockets do par. */
+const PEER_LIMIT_RETRY_MS = 2_000;
 /** Guarda rascunhos só o suficiente para cobrir mensagens em voo. */
 const MAX_TRACKED_DRAFTS = 50;
 
@@ -101,6 +103,12 @@ export function useChat(
         if (disposed) return;
         if (event.code === WS_CLOSE_CODE.ROOM_FULL) {
           dispatch({ type: "status", status: "full" });
+          return;
+        }
+        if (event.code === WS_CLOSE_CODE.TOO_MANY_CONNECTIONS) {
+          // Sockets antigos deste navegador ainda no servidor: espera antes de tentar de novo.
+          dispatch({ type: "status", status: "offline" });
+          reconnectTimer = window.setTimeout(connect, PEER_LIMIT_RETRY_MS);
           return;
         }
         // Qualquer outra queda (inclusive rede) tenta de novo com backoff.
