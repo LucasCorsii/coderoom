@@ -169,7 +169,10 @@ describe("HTTP", () => {
 
   it("requisição com alvo que o parser de URL rejeita recebe 400 e não derruba o servidor", async () => {
     for (const target of ["//[", "///[", "http://["]) {
-      expect(await rawRequest(target)).toMatch(/^HTTP\/1\.1 400/);
+      const response = await rawRequest(target);
+      // O corpo prova que quem respondeu foi o handler (o parser do Node também devolve 400).
+      expect(response).toMatch(/^HTTP\/1\.1 400/);
+      expect(response).toContain("Requisição inválida.");
     }
 
     const health = await fetch(`${httpBase}/health`);

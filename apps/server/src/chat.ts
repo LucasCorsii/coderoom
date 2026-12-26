@@ -213,7 +213,7 @@ export function applyInbound(input: {
   roomName: string;
   /** Código da sala, como vai na mensagem. */
   roomId: string;
-  /** Par que enviou a mensagem, como vai na mensagem. */
+  /** Par que enviou a mensagem. Fica só no servidor: nunca vai ao cliente. */
   peerId: string;
   now: number;
   newId: () => string;
