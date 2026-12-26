@@ -34,11 +34,18 @@ function readCode(doc: Y.Doc): { code: string; language: Language } {
   return { code: doc.getText(DOC_TEXT).toString(), language: readLanguage(doc) };
 }
 
+interface ExportActionsProps {
+  doc: Y.Doc;
+  roomId: string;
+  /** Desabilitado até o primeiro sync: antes disso o documento pode ainda estar vazio. */
+  disabled: boolean;
+}
+
 /**
  * Exportação local: a sala é efêmera e o servidor não persiste nada, então a
  * única forma de guardar o código é saindo pelo próprio navegador.
  */
-export function ExportActions({ doc, roomId }: { doc: Y.Doc; roomId: string }) {
+export function ExportActions({ doc, roomId, disabled }: ExportActionsProps) {
   const [feedback, setFeedback] = useState<Feedback>("idle");
   const feedbackTimer = useRef<number | undefined>(undefined);
 
@@ -60,6 +67,8 @@ export function ExportActions({ doc, roomId }: { doc: Y.Doc; roomId: string }) {
     announce((await copyText(readCode(doc).code)) ? "copied" : "failed");
   }
 
+  const waitingTitle = "Aguardando a sincronização da sala…";
+
   return (
     <div role="group" aria-label="Exportar o código da sala" className="flex items-center gap-2">
       <Button
@@ -67,7 +76,8 @@ export function ExportActions({ doc, roomId }: { doc: Y.Doc; roomId: string }) {
         variant="outline"
         size="sm"
         onClick={download}
-        title="Baixa o código da sala em um arquivo, com a extensão da linguagem selecionada"
+        disabled={disabled}
+        title={disabled ? waitingTitle : "Baixa o código da sala em um arquivo, com a extensão da linguagem selecionada"}
       >
         <Download />
         <span aria-hidden="true" className="hidden sm:inline">
@@ -80,7 +90,8 @@ export function ExportActions({ doc, roomId }: { doc: Y.Doc; roomId: string }) {
         variant="outline"
         size="sm"
         onClick={copyAll}
-        title="Copia todo o código da sala para a área de transferência"
+        disabled={disabled}
+        title={disabled ? waitingTitle : "Copia todo o código da sala para a área de transferência"}
       >
         {feedback === "copied" ? <Check className="text-primary" /> : <Copy />}
         <span aria-hidden="true" className={cn("hidden sm:inline", feedback === "failed" && "text-destructive")}>

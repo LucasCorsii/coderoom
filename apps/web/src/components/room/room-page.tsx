@@ -146,6 +146,7 @@ function Room({ roomId, profile, isHost, hostToken, peerId, session, syncStatus,
             language={language}
             onLanguageChange={setLanguage}
             languageDisabled={syncStatus !== "online"}
+            synced={synced}
             ttlMinutes={chat.ttlMinutes}
           />
           <div className="relative min-h-0 flex-1">

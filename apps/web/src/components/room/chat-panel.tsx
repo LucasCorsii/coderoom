@@ -117,14 +117,13 @@ export function ChatPanel({ chat, participantCount, open, onClose }: ChatPanelPr
         ref={scrollRef}
         onScroll={handleScroll}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3"
-        aria-label="Mensagens"
       >
         {chat.messages.length === 0 ? (
           <p className="px-1 py-8 text-center text-sm text-muted-foreground">
             Nenhuma mensagem ainda. Comece com um &ldquo;olá&rdquo;.
           </p>
         ) : (
-          <ol className="flex flex-col gap-2">
+          <ol aria-label="Mensagens" className="flex flex-col gap-2">
             {chat.messages.map(({ message, own }) => {
               return (
                 <li key={message.id} className={cn("flex gap-2", own && "justify-end")}>
