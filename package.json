@@ -12,7 +12,7 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "npm run build -w @coderoom/shared -w @coderoom/server && concurrently -k -n tsc,server,web -c magenta,yellow,cyan \"npm:watch -w @coderoom/server\" \"npm:dev -w @coderoom/server\" \"npm:dev -w @coderoom/web\"",
+    "dev": "npm run build -w @coderoom/shared -w @coderoom/server && concurrently -k -n tsc,server,web -c magenta,yellow,cyan \"npm:watch -w @coderoom/server\" \"npm run dev -w @coderoom/server --ignore-scripts\" \"npm:dev -w @coderoom/web\"",
     "build": "npm run build --workspaces --if-present",
     "lint": "eslint .",
     "test": "npm run test --workspaces --if-present",
