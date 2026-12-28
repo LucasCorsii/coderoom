@@ -161,7 +161,7 @@ Nada de banco de dados, autenticação, execução de código, animação, WebRT
 
 ## Testes e CI
 
-`npm test` roda 175 testes com Vitest. O runner fica em `apps/server` e é o único do monorepo; ele também roda os testes da lógica pura do web, que moram ao lado do código em `apps/web/src/lib/__tests__`.
+`npm test` roda 503 testes com Vitest: 493 de verificação e 10 que **documentam bugs conhecidos** via `it.fails` (veja [Bugs conhecidos](#bugs-conhecidos-documentados-por-teste)). O runner fica em `apps/server` e é o único do monorepo; ele também roda os testes da lógica pura do web, que moram ao lado do código em `apps/web/src/lib/__tests__`.
 
 No servidor (`apps/server/src/__tests__`):
 
@@ -179,8 +179,20 @@ No web (`apps/web/src/lib/__tests__`):
 
 O workflow `.github/workflows/ci.yml` roda lint, typecheck, testes e build em todo push e pull request.
 
+### Bugs conhecidos, documentados por teste
+
+O QA adversarial encontrou 10 falhas menores, todas documentadas com o padrão `it.fails` do Vitest: o teste declara o comportamento **correto** esperado e passa enquanto o bug existir — quando alguém consertar, o teste passa a falhar, lembrando de promover a verificação de documentação a teste de regressão. São elas:
+
+- `sanitizeName` e a validação do servidor aceitam nomes feitos só de caracteres invisíveis (zero-width space, soft hyphen, word joiner).
+- `initials` pode produzir um surrogate isolado para nome que começa com emoji; `sanitizeName` pode cortar um par surrogate ao meio ao respeitar o limite de caracteres.
+- `NEXT_PUBLIC_SERVER_URL` vazia ou só de espaços não cai no padrão local.
+- O badge de não lidas não zera em reconexão com histórico vazio; mensagens que chegaram durante a queda não contam como não lidas com o painel fechado.
+
+Todas são cosméticas ou de robustez — nenhuma corrompe o documento sincronizado nem expõe dados. Conserto agendado para a Fase 1.1 do [Roadmap](#roadmap).
+
 ## Roadmap
 
+- **Fase 1.1** — consertar os [bugs conhecidos](#bugs-conhecidos-documentados-por-teste) e virar os testes `it.fails` em verificações de regressão.
 - **Fase 2** — execução de código via API pública do Piston, com saída em tempo real.
 - **Fase 3** — notas privadas por papel + histórico/replay da sessão. É aqui que entra Postgres/Prisma.
 - **Fase 4** — banco de questões por trilha (frontend, backend, dados).
