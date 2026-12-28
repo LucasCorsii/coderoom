@@ -15,7 +15,14 @@
 [![Node.js](https://img.shields.io/badge/Node.js-WebSocket-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Vitest](https://img.shields.io/badge/Vitest-5-6E9F18?logo=vitest&logoColor=white)](https://vitest.dev/)
 
-**Demo:** _link placeholder — deploy ainda não publicado_
+**Demo:** _a publicar — servidor no Railway e web na Vercel, instruções na seção [Deploy](#deploy)_
+
+<!-- 📸 TODO: rode o roteiro de teste manual, grave um GIF curto (10–15 s, duas janelas lado a lado digitando
+juntas) e salve em docs/assets/demo.gif. Depois descomente abaixo.
+
+![Demo do CodeRoom: duas janelas editando o mesmo documento em tempo real](docs/assets/demo.gif)
+
+-->
 
 </div>
 
