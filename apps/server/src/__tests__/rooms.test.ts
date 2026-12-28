@@ -278,3 +278,126 @@ describe("admitPeer", () => {
     expect(admitPeer(rooms, ROOM, "ana", () => "gerado")).toEqual({ ok: false, reason: "peer_limit" });
   });
 });
+
+/* ═══════════════════════ QA adversarial (a partir daqui) ═══════════════════════ */
+
+describe("QA · registro de salas em situações extremas", () => {
+  it.each(["", "__proto__", "constructor", "toString", "a\0b", " ", "x".repeat(65_536)])("peer %j não quebra o registro", (peer) => {
+    const rooms = createRoomsState();
+    expect(connectPeer(rooms, ROOM, peer)).toEqual({ ok: true, participants: 1 });
+    expect(connectPeer(rooms, ROOM, peer)).toEqual({ ok: true, participants: 1 });
+    expect(countParticipants(rooms, ROOM)).toBe(1);
+    disconnectPeer(rooms, ROOM, peer, T0);
+    disconnectPeer(rooms, ROOM, peer, T0);
+    expect(countParticipants(rooms, ROOM)).toBe(0);
+    expect(rooms.get(ROOM)?.peers.has(peer)).toBe(false);
+  });
+
+  it("nome de sala hostil (vazio, __proto__, com barra e espaço) é só uma chave", () => {
+    const rooms = createRoomsState();
+    for (const name of ["", "__proto__", "constructor", "/sync/a b", "//", "/*", "/chat;x", "\n"]) {
+      expect(connectPeer(rooms, name, "p").ok).toBe(true);
+    }
+    expect(rooms.size).toBe(8);
+    expect(({} as Record<string, unknown>).peers).toBeUndefined();
+  });
+
+  it("disconnect a mais do que conectou nunca deixa contador negativo nem mexe em outro par", () => {
+    const rooms = createRoomsState();
+    connectPeer(rooms, ROOM, "ana");
+    connectPeer(rooms, ROOM, "bruno");
+    disconnectPeer(rooms, ROOM, "ana", T0);
+    disconnectPeer(rooms, ROOM, "ana", T0);
+    disconnectPeer(rooms, ROOM, "ana", T0);
+    expect(rooms.get(ROOM)?.peers.get("ana")).toBeUndefined();
+    expect(rooms.get(ROOM)?.peers.get("bruno")).toBe(1);
+    expect(countParticipants(rooms, ROOM)).toBe(1);
+    expect(rooms.get(ROOM)?.emptySince).toBeNull();
+  });
+
+  it("sala varrida recomeça do zero quando alguém volta (sem `emptySince` antigo)", () => {
+    const rooms = createRoomsState();
+    connectPeer(rooms, ROOM, "ana");
+    disconnectPeer(rooms, ROOM, "ana", T0);
+    expect(sweepExpiredRooms(rooms, T0 + TTL, TTL)).toEqual([ROOM]);
+    expect(connectPeer(rooms, ROOM, "bruno")).toEqual({ ok: true, participants: 1 });
+    expect(rooms.get(ROOM)?.emptySince).toBeNull();
+    expect(rooms.get(ROOM)?.peers.has("ana")).toBe(false);
+  });
+
+  it.each([
+    ["zero", 0],
+    ["NaN", Number.NaN],
+    ["Infinity", Number.POSITIVE_INFINITY],
+    ["negativo", -1],
+  ])("sweepExpiredRooms com ttlMs %s não lança e devolve array", (_label, ttlMs) => {
+    const rooms = createRoomsState();
+    connectPeer(rooms, ROOM, "ana");
+    disconnectPeer(rooms, ROOM, "ana", T0);
+    const removed = sweepExpiredRooms(rooms, T0 + 1, ttlMs);
+    expect(Array.isArray(removed)).toBe(true);
+    // zero e negativo expiram na hora; NaN e Infinity nunca expiram (sala vazia fica para sempre).
+    expect(removed.length === 1).toBe(ttlMs === 0 || ttlMs === -1);
+  });
+
+  it("sala que nunca ficou vazia não expira nem com TTL zero", () => {
+    const rooms = createRoomsState();
+    connectPeer(rooms, ROOM, "ana");
+    expect(sweepExpiredRooms(rooms, T0 + 100 * TTL, 0)).toEqual([]);
+  });
+
+  it("relógio voltando atrás do emptySince não expira (diferença negativa)", () => {
+    const rooms = createRoomsState();
+    connectPeer(rooms, ROOM, "ana");
+    disconnectPeer(rooms, ROOM, "ana", T0 + 1_000_000);
+    expect(sweepExpiredRooms(rooms, T0, TTL)).toEqual([]);
+    expect(rooms.has(ROOM)).toBe(true);
+  });
+
+  it("100 pares disputando uma sala nova: só 4 entram e o registro não cresce com os recusados", () => {
+    const rooms = createRoomsState();
+    let admitted = 0;
+    for (let i = 0; i < 100; i++) {
+      const result = connectPeer(rooms, ROOM, `peer-${i}`);
+      if (result.ok) admitted++;
+      else expect(result).toEqual({ ok: false, reason: "room_full" });
+    }
+    expect(admitted).toBe(MAX_PARTICIPANTS_PER_ROOM);
+    expect(rooms.get(ROOM)?.peers.size).toBe(MAX_PARTICIPANTS_PER_ROOM);
+  });
+
+  it("peer de 64 unidades com emoji conta por unidade; 65 é tratado como ausente", () => {
+    const rooms = createRoomsState();
+    const exact = "😀".repeat(32);
+    expect(exact.length).toBe(MAX_PEER_ID_LENGTH);
+    expect(admitPeer(rooms, ROOM, exact, () => "gerado")).toEqual({ ok: true, peerId: exact, participants: 1 });
+    expect(admitPeer(rooms, ROOM, `${exact}\ud83d`, () => "gerado")).toEqual({ ok: true, peerId: "gerado", participants: 2 });
+  });
+
+  it("peer com espaços nas pontas NÃO é normalizado (não há trim em peer)", () => {
+    const rooms = createRoomsState();
+    expect(admitPeer(rooms, ROOM, "ana", () => "gerado").ok).toBe(true);
+    expect(admitPeer(rooms, ROOM, " ana", () => "gerado")).toEqual({ ok: true, peerId: " ana", participants: 2 });
+    expect(admitPeer(rooms, ROOM, "ana ", () => "gerado")).toEqual({ ok: true, peerId: "ana ", participants: 3 });
+  });
+
+  it("par que enche os 4 sockets e depois recusa: fechar um só libera exatamente um", () => {
+    const rooms = createRoomsState();
+    for (let i = 0; i < MAX_SOCKETS_PER_PEER; i++) connectPeer(rooms, ROOM, "ana");
+    expect(connectPeer(rooms, ROOM, "ana")).toEqual({ ok: false, reason: "peer_limit" });
+    disconnectPeer(rooms, ROOM, "ana", T0);
+    expect(connectPeer(rooms, ROOM, "ana")).toEqual({ ok: true, participants: 1 });
+    expect(connectPeer(rooms, ROOM, "ana")).toEqual({ ok: false, reason: "peer_limit" });
+  });
+
+  it("quarto participante entra com a sala 'quase cheia' e o quinto socket de um existente também", () => {
+    const rooms = createRoomsState();
+    fillRoom(rooms);
+    // Sala cheia: pares existentes ainda podem abrir mais sockets (até o teto), novos não.
+    expect(connectPeer(rooms, ROOM, "peer-3").ok).toBe(true);
+    expect(connectPeer(rooms, ROOM, "peer-3").ok).toBe(true);
+    expect(connectPeer(rooms, ROOM, "peer-3").ok).toBe(true);
+    expect(connectPeer(rooms, ROOM, "peer-3")).toEqual({ ok: false, reason: "peer_limit" });
+    expect(countParticipants(rooms, ROOM)).toBe(MAX_PARTICIPANTS_PER_ROOM);
+  });
+});
